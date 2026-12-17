@@ -100,10 +100,18 @@ def error_drift(recent_errors: Sequence[float], baseline_rmse: float,
 
 
 def freshness(latest_date, today: Optional[pd.Timestamp] = None, max_age_days: int = 2) -> Dict:
-    """Age of the newest observation against an SLO."""
+    """Age of the newest observation against an SLO.
+
+    No observations at all (a fresh install, or a pipeline run before its
+    first day lands) is stale by definition, not an error: the frame is
+    readable, it is simply empty.
+    """
     today = pd.Timestamp(today) if today is not None else pd.Timestamp.today().normalize()
-    age = (today.normalize() - pd.Timestamp(latest_date).normalize()).days
-    return {"latest": pd.Timestamp(latest_date).date().isoformat(), "age_days": int(age),
+    latest = pd.Timestamp(latest_date) if latest_date is not None else pd.NaT
+    if pd.isna(latest):
+        return {"latest": None, "age_days": None, "slo_days": max_age_days, "stale": True}
+    age = (today.normalize() - latest.normalize()).days
+    return {"latest": latest.date().isoformat(), "age_days": int(age),
             "slo_days": max_age_days, "stale": bool(age > max_age_days)}
 
 
@@ -127,5 +135,10 @@ def summarize(df: pd.DataFrame, today: Optional[pd.Timestamp] = None) -> Dict:
         "gap_filled_dates": filled_dates[:10],
         "outlier_count": len(find_outliers(temps)),
         "stuck_runs": find_stuck_runs(temps),
-        "temp_psi_first_vs_second_half": population_stability_index(temps[:half], temps[half:]),
+        # Fewer than two readings cannot be split into two windows; PSI would
+        # divide by an empty reference. None says "not measured", which is
+        # honest where 0.0 would claim stability nobody measured.
+        "temp_psi_first_vs_second_half": (
+            population_stability_index(temps[:half], temps[half:]) if half > 0 else None
+        ),
     }

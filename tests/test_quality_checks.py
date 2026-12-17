@@ -71,6 +71,26 @@ def test_summarize_reports_pipeline_filled_gaps():
     assert summarize(plain, today=pd.Timestamp("2026-01-05"))["gap_filled_count"] == 0
 
 
+def test_summarize_survives_a_frame_with_no_rows_and_with_one_row():
+    """A fresh install, or a pipeline run before its first day lands, has an
+    empty or single-row frame. summarize() must report that honestly instead
+    of raising: the health endpoint calls it on whatever the store holds."""
+    empty = pd.DataFrame({"date": pd.to_datetime([]), "temp_c": []})
+    out = summarize(empty, today=pd.Timestamp("2026-01-05"))
+    assert out["rows"] == 0
+    assert out["freshness"]["latest"] is None
+    assert out["freshness"]["age_days"] is None
+    assert out["freshness"]["stale"] is True          # nothing recorded is stale
+    assert out["temp_psi_first_vs_second_half"] is None
+
+    one = pd.DataFrame({"date": pd.to_datetime(["2026-01-04"]), "temp_c": [21.0]})
+    out1 = summarize(one, today=pd.Timestamp("2026-01-05"))
+    assert out1["rows"] == 1
+    assert out1["freshness"]["latest"] == "2026-01-04"
+    assert out1["freshness"]["age_days"] == 1
+    assert out1["temp_psi_first_vs_second_half"] is None   # cannot split one reading
+
+
 def test_error_drift_flags_only_materially_worse_error():
     rng = np.random.default_rng(4)
     assert error_drift(rng.normal(0, 1.5, 30), 1.5)["status"] == "ok"
