@@ -64,3 +64,20 @@ def test_calibration_never_uses_the_fold_it_scores():
 def test_too_few_folds_rejected():
     with pytest.raises(ValueError):
         walk_forward_coverage([np.ones(10), np.ones(10)], 0.1)
+
+
+def test_a_fold_with_no_observations_is_skipped_not_scored_as_zero():
+    # A sensor gap leaves a fold with nothing to score. It carries no coverage
+    # information, so it must not enter the average as 0% (or as nan).
+    folds = [np.full(50, 1.0), np.full(50, 1.0), np.array([]), np.full(50, 1.0)]
+    out = walk_forward_coverage(folds, 0.1)
+    assert out["fold_coverage"] == [1.0], "only the fold with observations is scored"
+    assert out["n_test"] == 50
+    assert np.isfinite(out["pooled_coverage"])
+    assert np.isfinite(out["mean_halfwidth"])
+
+
+def test_no_scored_observations_says_so_instead_of_dividing_by_zero():
+    folds = [np.full(50, 1.0), np.full(50, 1.0), np.array([])]
+    with pytest.raises(ValueError, match="no observations"):
+        walk_forward_coverage(folds, 0.1)
