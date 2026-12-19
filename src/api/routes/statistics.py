@@ -155,7 +155,7 @@ def compare_to_baseline(
     bl_signed = _get_signed_errors_for_source(baseline, horizon, window_days)[:min_len]
     dm_result = _to_python_types(diebold_mariano_test(ts_signed, bl_signed, h=horizon))
     
-    skill = float(compute_skill_score(ts_errors, bl_errors))
+    skill = compute_skill_score(ts_errors, bl_errors)
     
     ts_summary = _to_python_types(summary_statistics(ts_errors))
     bl_summary = _to_python_types(summary_statistics(bl_errors))
@@ -253,7 +253,7 @@ def compare_all(
         bl_subset = bl_errors[:min_len]
         
         result = _to_python_types(compare_forecasters(ts_subset, bl_subset, alternative="less"))
-        skill = float(compute_skill_score(ts_subset, bl_subset))
+        skill = compute_skill_score(ts_subset, bl_subset)
         
         comparisons.append({
             "baseline": baseline,

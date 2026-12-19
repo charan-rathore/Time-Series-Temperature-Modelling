@@ -154,3 +154,35 @@ class TestSummaryStatistics:
         stats = summary_statistics(errors)
         
         assert stats["rmse"] == 1.0
+
+
+def test_skill_score_is_null_when_the_reference_makes_no_error():
+    # A perfect reference on a constant series: the ratio 1 - rmse/0 does not
+    # exist. 0.0 would tell a reader the model is no better than the reference,
+    # which is a different fact from "this comparison cannot be made".
+    assert compute_skill_score([0.4, 0.6], [0.0, 0.0]) is None
+
+
+def test_skill_score_still_reports_a_real_number_when_it_can():
+    assert compute_skill_score([1.0, 1.0], [2.0, 2.0]) == 0.5
+
+
+def test_summary_statistics_returns_null_rather_than_nan_for_one_sample():
+    out = summary_statistics([1.5])
+    assert out["std"] is None, "a sample standard deviation of one observation does not exist"
+    assert out["mae"] == 1.5 and out["n"] == 1
+
+
+def test_summary_statistics_of_nothing_is_all_null():
+    out = summary_statistics([])
+    assert out["n"] == 0
+    assert all(out[k] is None for k in ("mae", "rmse", "me", "std", "min", "max", "median"))
+
+
+def test_the_report_row_survives_a_strict_json_parser():
+    import json
+
+    row = {"skill_score": compute_skill_score([0.4], [0.0]), "stats": summary_statistics([])}
+    # allow_nan=False is the parser setting that rejects nan, which is what a
+    # report full of nan used to fail on.
+    assert json.loads(json.dumps(row, allow_nan=False)) == {"skill_score": None, "stats": summary_statistics([])}
