@@ -226,7 +226,7 @@ def diebold_mariano_test(
 def compute_skill_score(
     errors_model: List[float],
     errors_reference: List[float],
-) -> float:
+) -> Optional[float]:
     """
     Compute forecast skill score.
     
@@ -236,28 +236,44 @@ def compute_skill_score(
     Skill of 1.0 means perfect forecast.
     Skill of 0.0 means same as reference.
     Negative skill means worse than reference.
+    None means the score cannot be computed: the reference made no error
+    (its RMSE is zero), so there is nothing to be better or worse than.
     """
-    rmse_model = np.sqrt(np.mean(np.array(errors_model) ** 2))
-    rmse_ref = np.sqrt(np.mean(np.array(errors_reference) ** 2))
-    
+    if not len(errors_model) or not len(errors_reference):
+        return None
+    rmse_model = float(np.sqrt(np.mean(np.array(errors_model) ** 2)))
+    rmse_ref = float(np.sqrt(np.mean(np.array(errors_reference) ** 2)))
+
+    # A perfect reference makes the ratio undefined, not zero. Returning 0.0
+    # here said "no better than the reference", which is the opposite of what
+    # is true: the comparison cannot be made. None is the honest value and the
+    # only JSON-valid one; a reader sees no number instead of a wrong one.
     if rmse_ref == 0:
-        return 0.0
-    
+        return None
+
     return round(1 - rmse_model / rmse_ref, 4)
 
 
-def summary_statistics(errors: List[float]) -> Dict[str, float]:
-    """Compute summary statistics for a set of errors."""
-    e = np.array(errors)
+def summary_statistics(errors: List[float]) -> Dict[str, Optional[float]]:
+    """Compute summary statistics for a set of errors.
+
+    A field that cannot be computed is None, not nan: nan is not valid JSON, so
+    a report carrying one cannot be parsed, and a sample standard deviation of a
+    single observation does not exist.
+    """
+    e = np.asarray(errors, dtype=float)
+    n = int(e.size)
+    if n == 0:
+        return {"mae": None, "rmse": None, "me": None, "std": None, "min": None, "max": None, "median": None, "n": 0}
     return {
-        "mae": round(np.mean(np.abs(e)), 4),
-        "rmse": round(np.sqrt(np.mean(e ** 2)), 4),
-        "me": round(np.mean(e), 4),
-        "std": round(np.std(e, ddof=1), 4),
-        "min": round(np.min(e), 4),
-        "max": round(np.max(e), 4),
-        "median": round(np.median(e), 4),
-        "n": len(e),
+        "mae": round(float(np.mean(np.abs(e))), 4),
+        "rmse": round(float(np.sqrt(np.mean(e ** 2))), 4),
+        "me": round(float(np.mean(e)), 4),
+        "std": round(float(np.std(e, ddof=1)), 4) if n >= 2 else None,
+        "min": round(float(np.min(e)), 4),
+        "max": round(float(np.max(e)), 4),
+        "median": round(float(np.median(e)), 4),
+        "n": n,
     }
 
 
