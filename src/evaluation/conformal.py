@@ -58,10 +58,17 @@ def walk_forward_coverage(
         calib = np.concatenate([np.asarray(f, dtype=float) for f in fold_errors[:k]])
         q = conformal_halfwidth(calib, alpha)
         test = np.abs(np.asarray(fold_errors[k], dtype=float))
+        # A fold with no observations (a sensor gap, a horizon the data cannot
+        # reach) has no coverage to measure. Scoring it would enter nan in the
+        # fold list, and a run of empty folds would divide by zero below.
+        if not test.size:
+            continue
         covs.append(float(np.mean(test <= q)))
         widths.append(q)
         hits += int(np.sum(test <= q))
-        total += len(test)
+        total += int(test.size)
+    if not total:
+        raise ValueError("no observations in any test fold to score coverage")
     return {
         "target_coverage": 1 - alpha,
         "fold_coverage": covs,
