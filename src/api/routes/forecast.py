@@ -116,6 +116,13 @@ def _training_provenance(model_name: str, loaded_hashes: Optional[dict]) -> tupl
     return data_range, created_at
 
 
+def _confidence_label(coverage: Optional[float]) -> str:
+    """Name the interval by what it is, never by what we wish it were."""
+    if coverage is None:
+        return "uncalibrated"
+    return f"{round(coverage * 100)}%"
+
+
 class ForecastPoint(BaseModel):
     # Verified calendar date this value is for. None when the model's forecast
     # origin cannot be tied to a date (SARIMA/ensemble fit end is not recorded),
@@ -128,7 +135,11 @@ class ForecastPoint(BaseModel):
     lower_bound_c: float
     upper_bound_c: float
     horizon_days: int
-    confidence: str = "90%"
+    # Coverage label derived from the interval actually served: "90%" only when
+    # the interval is the measured conformal one, otherwise it says so.
+    confidence: str = "uncalibrated"
+    interval_method: Optional[str] = None
+    interval_coverage: Optional[float] = None
     model_used: Optional[str] = None
     trained_data_range: Optional[str] = None
     model_trained_at: Optional[str] = None
@@ -221,6 +232,9 @@ def get_forecast(
                 lower_bound_c=fc["lower_bound_c"],
                 upper_bound_c=fc["upper_bound_c"],
                 horizon_days=d,
+                confidence=_confidence_label(fc.get("interval_coverage")),
+                interval_method=fc.get("interval_method"),
+                interval_coverage=fc.get("interval_coverage"),
                 model_used=point_model,
                 trained_data_range=p_range,
                 model_trained_at=p_at,
@@ -234,6 +248,8 @@ def get_forecast(
                 lower_bound_c=24.5,
                 upper_bound_c=27.5,
                 horizon_days=d,
+                confidence="uncalibrated",
+                interval_method="placeholder",
                 model_used="placeholder",
             ))
 

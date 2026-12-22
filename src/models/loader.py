@@ -57,6 +57,45 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MODELS_DIR = _PROJECT_ROOT / "models"
 PROCESSED_DIR = _PROJECT_ROOT / "data" / "processed"
 
+BACKTEST_PATH = MODELS_DIR / "backtest.json"
+
+
+def load_conformal_halfwidths(path: Path = BACKTEST_PATH) -> Dict[str, Dict[int, float]]:
+    """Per-model, per-horizon 90% conformal half-widths from the last backtest.
+
+    These are the intervals whose coverage ``scripts/run_backtest.py`` measures
+    and reports; serving anything else means the published coverage number
+    describes an interval the API does not return. Entries that are not finite
+    and positive are dropped, because an infinite half-width is the honest
+    "this data cannot support the level" answer and must not be served as a
+    number.
+    """
+    try:
+        data = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return {}
+    block = data.get("conformal_90")
+    if not isinstance(block, dict):
+        return {}
+    out: Dict[str, Dict[int, float]] = {}
+    for model, horizons in block.items():
+        if not isinstance(horizons, dict):
+            continue
+        widths: Dict[int, float] = {}
+        for day, entry in horizons.items():
+            if not isinstance(day, str) or not day.startswith("day") or not isinstance(entry, dict):
+                continue
+            try:
+                horizon = int(day[3:])
+                halfwidth = float(entry["halfwidth_c"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            if np.isfinite(halfwidth) and halfwidth > 0:
+                widths[horizon] = halfwidth
+        if widths:
+            out[model] = widths
+    return out
+
 
 def _load_with_identity(path: Path, load_fn) -> str:
     """Load a model and capture its artifact identity from the SAME bytes.
@@ -94,6 +133,7 @@ class ModelManager:
     """
 
     def __init__(self):
+        self.conformal_halfwidths: Dict[str, Dict[int, float]] = load_conformal_halfwidths()
         self.sarima: Optional[SARIMAXModel] = None
         self.lgbm_models: Dict[int, LGBMForecastModel] = {}
         self.tft = None
@@ -222,6 +262,26 @@ class ModelManager:
         except Exception:
             return None
 
+    def conformal_interval(
+        self, model_name: str, horizon: int, point: float
+    ) -> Optional[tuple[float, float, str, float]]:
+        """Served interval for a point, taken from the measured conformal widths.
+
+        Returns (lower, upper, method, coverage). The model's own entry is used
+        when it exists; otherwise the widest width across models for that
+        horizon, which is conservative but still a measured quantity. None when
+        no backtest widths are available at all.
+        """
+        widths = self.conformal_halfwidths or {}
+        own = widths.get(model_name, {}).get(horizon)
+        if own is not None:
+            return point - own, point + own, "conformal", 0.9
+        pooled = [w[horizon] for w in widths.values() if horizon in w]
+        if pooled:
+            widest = max(pooled)
+            return point - widest, point + widest, "conformal_conservative", 0.9
+        return None
+
     def forecast(self, days: int = 3) -> List[Dict[str, Any]]:
         """
         Generate temperature forecasts for the next `days` days.
@@ -318,9 +378,15 @@ class ModelManager:
                 pred = float(features["temp_c"].iloc[-1])
                 model_name = "fallback"
 
-            if lower is None:
-                lower = pred - 1.5
-                upper = pred + 1.5
+            interval = self.conformal_interval(model_name, horizon, pred)
+            if interval is not None:
+                lower, upper, interval_method, interval_coverage = interval
+            elif lower is not None and upper is not None:
+                # The model produced its own band; it carries no measured coverage.
+                interval_method, interval_coverage = "model", None
+            else:
+                lower, upper = pred - 1.5, pred + 1.5
+                interval_method, interval_coverage = "uncalibrated", None
 
             forecasts.append({
                 "horizon": horizon,
@@ -328,6 +394,8 @@ class ModelManager:
                 "lower_bound_c": round(lower, 2),
                 "upper_bound_c": round(upper, 2),
                 "model_used": model_name,
+                "interval_method": interval_method,
+                "interval_coverage": interval_coverage,
             })
 
         return forecasts
@@ -351,6 +419,8 @@ class ModelManager:
                 "predicted_temp_c": round(recent_temp, 2),
                 "lower_bound_c": round(recent_temp - 2.0, 2),
                 "upper_bound_c": round(recent_temp + 2.0, 2),
+                "interval_method": "uncalibrated",
+                "interval_coverage": None,
                 "model_used": "climatology",
             })
         return forecasts
