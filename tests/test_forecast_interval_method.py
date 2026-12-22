@@ -73,7 +73,7 @@ def test_label_follows_the_interval(coverage, label):
 
 
 def test_measured_coverage_holds_on_folds_calibration_never_saw():
-    """The gate the parent asked for: the served widths must actually cover.
+    """The served widths must actually cover the folds they are scored on.
 
     ``pooled_coverage`` in the artifact is computed by walk_forward_coverage on
     folds after the calibration data, so this is a check on held-out behaviour,
