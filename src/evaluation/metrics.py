@@ -61,6 +61,10 @@ def skill_score(
     if climatology is not None and not np.isfinite(climatology):
         raise ValueError("Climatology must be finite")
     if climatology is None:
+        # The mean of identical decimals can round away from the input.
+        # Test equality before reduction so real small variations still count.
+        if np.all(actuals == actuals[0]):
+            return None
         climatology = float(np.mean(actuals))
     rmse_climatology = rmse(actuals, np.full_like(actuals, climatology, dtype=float))
     if rmse_climatology == 0:
@@ -139,10 +143,9 @@ def compare_models(
     actuals, _ = _paired(actuals, actuals)
     if not model_predictions:
         raise ValueError("At least one model prediction is required")
-    clim = float(np.mean(actuals))
     rows = []
     for name, preds in model_predictions.items():
-        metrics = evaluate_all(actuals, preds, climatology=clim)
+        metrics = evaluate_all(actuals, preds)
         metrics["model"] = name
         rows.append(metrics)
     df = pd.DataFrame(rows).set_index("model")
