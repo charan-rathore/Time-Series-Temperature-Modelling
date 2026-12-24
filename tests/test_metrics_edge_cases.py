@@ -55,3 +55,23 @@ def test_api_contract_accepts_undefined_metrics_without_fabricated_zero():
     assert payload['n_observations']==1
     assert payload['skill_score_status']=='undefined_zero_baseline'
     json.dumps(payload,allow_nan=False)
+
+
+@pytest.mark.parametrize("delta", [0.0, 1.0])
+def test_constant_decimal_series_has_no_relative_skill(delta):
+    # Averaging three copies of 21.4 rounds down one float on common platforms.
+    actuals = np.full(3, 21.4)
+    predictions = actuals + delta
+    assert skill_score(actuals, predictions) is None
+    metrics = evaluate_all(actuals, predictions)
+    assert metrics["skill_score_status"] == "undefined_zero_baseline"
+    assert metrics["mae"] == pytest.approx(delta)
+    table = compare_models(actuals, {"model": predictions})
+    assert table.loc["model", "skill_score_status"] == "undefined_zero_baseline"
+
+
+def test_decimal_baseline_preserves_real_differences():
+    actuals = np.full(3, 21.4)
+    assert skill_score(actuals, actuals, climatology=20.4) == 1.0
+    actuals[0] += 1e-8
+    assert skill_score(actuals, actuals) == 1.0
